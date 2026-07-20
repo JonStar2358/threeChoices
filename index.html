@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Retracing Labyrinth</title>
+    <style>
+        body {
+            background-color: #0f1115;
+            color: #d1d5db;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+        #game-container {
+            width: 100%;
+            max-width: 650px;
+            background-color: #1a1d24;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.7);
+            border: 1px solid #2e3440;
+        }
+        .stats-panel {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 25px;
+            padding-bottom: 12px;
+            border-bottom: 2px dashed #3b4252;
+            font-weight: bold;
+        }
+        .stat-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        #energy-display { color: #ff6c6b; }
+        #item-display { color: #da8548; }
+        #depth-display { color: #46d9ff; }
+        
+        #story-box {
+            line-height: 1.7;
+            margin-bottom: 30px;
+            min-height: 120px;
+            font-size: 15px;
+        }
+        .options-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        button {
+            background-color: #242933;
+            color: #e5e9f0;
+            border: 1px solid #4c566a;
+            padding: 14px 18px;
+            border-radius: 6px;
+            cursor: pointer;
+            text-align: left;
+            font-family: inherit;
+            font-size: 14px;
+            transition: all 0.2s ease;
+        }
+        button:hover:not(:disabled) {
+            background-color: #2e3440;
+            border-color: #81a1c1;
+            color: #88c0d0;
+            transform: translateX(4px);
+        }
+        button:disabled {
+            color: #4c566a;
+            border-color: #2e3440;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .system-alert {
+            color: #ebcb8b;
+            font-style: italic;
+            margin-top: 10px;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div class="stats-panel">
+        <div class="stat-item">⚡ Energy: <span id="energy-display">25</span></div>
+        <div class="stat-item">🎒 Gear: <span id="item-display">None</span></div>
+        <div class="stat-item">📍 Depth: <span id="depth-display">0</span></div>
+    </div>
+    
+    <div id="story-box">Explore and find...</div>
+    
+    <div class="options-list">
+        <button id="btn-opt1" onclick="handleChoice(1)"></button>
+        <button id="btn-opt2" onclick="handleChoice(2)"></button>
+        <button id="btn-opt3" onclick="handleChoice(3)"></button>
+    </div>
+</div>
+<script>
+    // System Variables
+    let currentEnergy = 25;
+    let hasSpecialEquipment = false;
+    let mazeDepth = 0;
+    const requiredWinningDepth = 4; // Total forward moves required to reach the relic
+    let mazePathHistoryStack = []; // Last-In, First-Out stack to enforce exact backtracking
+    let alertMessageText = "";
+
+    // Clear string configurations for the different branching narrative routes
+    const pathsData = {
+        forward: {
+            0: {
+                text: "Explore and find... You stand at the sealed perimeter vault of the Shifting Labyrinth. The Final Boss rests directly behind the massive locked blast doors. To rupture its shield matrix, you must dive deep into the grid layout ahead and retrieve the Quantum Prism. Three dark corridors plunge forward into the digital maze. Choose carefully, as every action drains vital frame energy.",
+                opts: ["[Cost 2⚡] Enter the Left Obsidian Tunnel", "[Cost 1⚡] Crawl through the Center Structural Gap", "[Cost 3⚡] Vault down the Right Service Stairwell"]
+            },
+            generic: {
+                text: "The geometry of the grid warps around your digital consciousness. The path ahead fragments into three distinct computational streams. Your sensors confirm you are venturing deeper into the maze architecture.",
+                opts: ["[Cost 2⚡] Take the left vector flashing an amber alert", "[Cost 1⚡] Route down the dimly-lit baseline middle pipe", "[Cost 3⚡] Power open a heavy reinforced airlock on the right"]
+            },
+            relicRoom: {
+                text: "Your coordinates lock! You have reached the core server terminal at the bottom of the structure. Hovering inside a glass stasis module is the ✨ Quantum Prism. Equipping this will shatter the Boss's defenses, but the energy surge triggers a lock-down. You must retrace your steps backward through the exact path you used to get here.",
+                opts: ["[Cost 1⚡] Unplug the Quantum Prism and turn back.", "---", "---"]
+            }
+        },
+        backward: {
+            generic: {
+                text: "The Quantum Prism hums with immense power in your inventory panel. The labyrinth protocols have inverted. To escape safely, you must pop the correct moves from your memory stack. Making an incorrect blind directional turn will cause structural collapse and drain massive energy.",
+                opts: ["Retrace steps based on memory data (Correct path)", "Blindly gamble on an aggressive shortcut to the left", "Blindly gamble on an aggressive shortcut to the right"]
+            },
+            bossRoom: {
+                text: "The structural grid flashes white. You have navigated back to the sealed perimeter vault entrance! The blast doors explode outward in a flurry of sparks. The Labyrinth Sentinel steps forward, charging its weapons plasma array. Your Quantum Prism activates, stripping away its defense shields entirely!",
+                opts: ["[Cost 1⚡] Discharge the core energy and eliminate the Sentinel!", "---", "---"]
+            },
+            winState: {
+                text: "🎉 SIMULATION CRACKED! The Labyrinth Sentinel dissolves into unlinked streams of code data. The heavy outer security gates slide wide open, welcoming you back to reality. You conquered the maze layout!",
+                opts: ["Reboot System (Play Again)", "---", "---"]
+            }
+        }
+    };
+    function updateInterface() {
+        // Synchronize interface counters
+        document.getElementById("energy-display").innerText = currentEnergy;
+        document.getElementById("item-display").innerText = hasSpecialEquipment ? "✨ Quantum Prism" : "None";
+        document.getElementById("depth-display").innerText = mazeDepth;
+
+        // Reset default visibility flags
+        document.getElementById("btn-opt2").style.display = "block";
+        document.getElementById("btn-opt3").style.display = "block";
+        document.getElementById("btn-opt1").setAttribute("onclick", "handleChoice(1)");
+
+        // Check for immediate out-of-energy Game Over conditions
+        if (currentEnergy <= 0 && mazeDepth !== -1) {
+            document.getElementById("story-box").innerHTML = "⚠️ <strong>CRITICAL FAIL:</strong> Your frame energy hit 0%. Your consciousness unlinked and dissolved into the dark corridors of the grid. Game Over.";
+            document.getElementById("btn-opt1").innerText = "Restart Simulation";
+            document.getElementById("btn-opt1").setAttribute("onclick", "restartSimulation()");
+            document.getElementById("btn-opt2").style.display = "none";
+            document.getElementById("btn-opt3").style.display = "none";
+            return;
+        }
+
+        // Branching State 1: Descending into the maze grid
+        if (!hasSpecialEquipment) {
+            if (mazeDepth === 0) {
+                document.getElementById("story-box").innerText = pathsData.forward[0].text;
+                setButtonText(pathsData.forward[0].opts);
+            } else if (mazeDepth < requiredWinningDepth) {
+                let contextText = pathsData.forward.generic.text + ` Current depth metrics: ${mazeDepth}/${requiredWinningDepth}.`;
+                if (alertMessageText) { contextText += `<span class="system-alert">${alertMessageText}</span>`; alertMessageText = ""; }
+                document.getElementById("story-box").innerHTML = contextText;
+                setButtonText(pathsData.forward.generic.opts);
+            } else if (mazeDepth === requiredWinningDepth) {
+                document.getElementById("story-box").innerText = pathsData.forward.relicRoom.text;
+                setButtonText(pathsData.forward.relicRoom.opts);
+                document.getElementById("btn-opt2").style.display = "none";
+                document.getElementById("btn-opt3").style.display = "none";
+            }
+        } 
+        // Branching State 2: Retracing back using stack variables
+        else {
+            if (mazeDepth > 0) {
+                let lastValidAction = mazePathHistoryStack[mazePathHistoryStack.length - 1];
+                let trackingHint = "backtrack safely";
+                if (lastValidAction === 1) trackingHint = "step backward through the left obsidian tunnel";
+                if (lastValidAction === 2) trackingHint = "squeeze out through the structural gap";
+                if (lastValidAction === 3) trackingHint = "climb back up the service stairwell";
+
+                let contextText = pathsData.backward.generic.text + ` Total remaining depth to entrance: ${mazeDepth}.`;
+                if (alertMessageText) { contextText += `<span class="system-alert">${alertMessageText}</span>`; alertMessageText = ""; }
+                
+                document.getElementById("story-box").innerHTML = contextText;
+                
+                // Form dynamic text using the string templates
+                document.getElementById("btn-opt1").innerText = `[Cost 1⚡] ${trackingHint}`;
+                document.getElementById("btn-opt2").innerText = `[Cost 3⚡] Shortcut variant Alpha`;
+                document.getElementById("btn-opt3").innerText = `[Cost 3⚡] Shortcut variant Beta`;
+            } else if (mazeDepth === 0) {
+                document.getElementById("story-box").innerText = pathsData.backward.bossRoom.text;
+                setButtonText(pathsData.backward.bossRoom.opts);
+                document.getElementById("btn-opt2").style.display = "none";
+                document.getElementById("btn-opt3").style.display = "none";
+            } else if (mazeDepth === -1) {
+                document.getElementById("story-box").innerText = pathsData.backward.winState.text;
+                setButtonText(pathsData.backward.winState.opts);
+                document.getElementById("btn-opt1").setAttribute("onclick", "restartSimulation()");
+                document.getElementById("btn-opt2").style.display = "none";
+                document.getElementById("btn-opt3").style.display = "none";
+            }
+        }
+    }
+
+    function setButtonText(optionsArray) {
+        document.getElementById("btn-opt1").innerText = optionsArray[0];
+        document.getElementById("btn-opt2").innerText = optionsArray[1];
+        document.getElementById("btn-opt3").innerText = optionsArray[2];
+    }
+
+    function handleChoice(chosenIndex) {
+        // Forward Loop Execution Logic
+        if (!hasSpecialEquipment) {
+            if (mazeDepth === requiredWinningDepth) {
+                currentEnergy -= 1;
+                hasSpecialEquipment = true;
+            } else {
+                if (chosenIndex === 1) { currentEnergy -= 2; alertMessageText = "System: Navigated left. Sensed heavy spatial shielding."; }
+                if (chosenIndex === 2) { currentEnergy -= 1; alertMessageText = "System: Slid through center gap. Energy draw minimized."; }
+                if (chosenIndex === 3) { currentEnergy -= 3; alertMessageText = "System: Scaled right stairs. Heavy structural feedback detected."; }
+                
+                mazePathHistoryStack.push(chosenIndex); // Push user decision directly onto our memory stack
+                mazeDepth++;
+            }
+        } 
+        // Backward Loop Execution Logic (Requires strict index mapping tracking)
+        else {
+            if (mazeDepth === 0) {
+                currentEnergy -= 1;
+                mazeDepth = -1; // Flag complete code execution success loop
+            } else {
+                if (chosenIndex === 1) {
+                    // Successful stack pull verification matching path direction logic
+                    currentEnergy -= 1;
+                    mazePathHistoryStack.pop(); // Clear top index item
+                    mazeDepth--;
+                    alertMessageText = "✓ Path verified. Structural alignment stable.";
+                } else {
+                    // Erroneous mapping route penalization
+                    currentEnergy -= 3;
+                    alertMessageText = "❌ ERROR: Static anomaly detected! Wrong turn path led to a dead end. Displaced frame energy lost.";
+                }
+            }
+        }
+        updateInterface();
+    }
+
+    function restartSimulation() {
+        currentEnergy = 25;
+        hasSpecialEquipment = false;
+        mazeDepth = 0;
+        mazePathHistoryStack = [];
+        alertMessageText = "";
+        updateInterface();
+    }
+
+    // Initialize application logic loops
+    window.onload = updateInterface;
+</script>
+</body>
+</html>
